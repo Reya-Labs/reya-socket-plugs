@@ -10,10 +10,7 @@ import "@nomicfoundation/hardhat-foundry";
 
 import { config as dotenvConfig } from "dotenv";
 import type { HardhatUserConfig } from "hardhat/config";
-import type {
-  HardhatNetworkAccountUserConfig,
-  NetworkUserConfig,
-} from "hardhat/types";
+import type { NetworkUserConfig } from "hardhat/types";
 import { resolve } from "path";
 import fs from "fs";
 
@@ -22,21 +19,25 @@ import {
   HardhatChainName,
   hardhatChainNameToSlug,
 } from "@socket.tech/dl-core";
-import { getJsonRpcUrl } from "./script/helpers/networks";
-import { constants } from "ethers";
+import { getJsonRpcUrl, rpcKeys } from "./script/helpers/networks";
 
 const dotenvConfigPath: string = process.env.DOTENV_CONFIG_PATH || "./.env";
 dotenvConfig({ path: resolve(__dirname, dotenvConfigPath) });
 
-// Ensure that we have all the environment variables we need.
-// if (!process.env.OWNER_SIGNER_KEY) throw new Error("No private key found");
-const privateKey: HardhatNetworkAccountUserConfig = (process.env
-  .OWNER_SIGNER_KEY ||
-  constants.HashZero.slice(2)) as unknown as HardhatNetworkAccountUserConfig;
-
 function getChainConfig(chain: HardhatChainName): NetworkUserConfig {
+  const ownerSignerKey = process.env.OWNER_SIGNER_KEY;
+  if (!ownerSignerKey) {
+    throw new Error(
+      "OWNER_SIGNER_KEY must be set when configuring a live network"
+    );
+  }
+
+  const privateKey = ownerSignerKey.startsWith("0x")
+    ? ownerSignerKey
+    : `0x${ownerSignerKey}`;
+
   return {
-    accounts: [`0x${privateKey}`],
+    accounts: [privateKey],
     chainId: ChainSlugToId[hardhatChainNameToSlug[chain]],
     url: getJsonRpcUrl(hardhatChainNameToSlug[chain]),
   };
@@ -71,11 +72,13 @@ const liveNetworks = [
   HardhatChainName.SYNDR_SEPOLIA_L3,
 ];
 
-let hardhatNetworkDetails = {};
+const hardhatNetworkDetails: Record<string, NetworkUserConfig> = {};
 liveNetworks.forEach((n) => {
-  try {
-    hardhatNetworkDetails[n] = getChainConfig(n);
-  } catch (e) {}
+  const rpcKey = rpcKeys(hardhatChainNameToSlug[n]);
+  // Only register live networks when their RPC endpoint is configured.
+  if (!rpcKey || !process.env[rpcKey]) return;
+
+  hardhatNetworkDetails[n] = getChainConfig(n);
 });
 
 const config: HardhatUserConfig = {
